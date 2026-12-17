@@ -1,0 +1,16 @@
+.env*
+.agents/
+.claude/
+.codex/
+.aws/
+.git/
+node_modules/
+.next/
+coverage/
+*.tsbuildinfo
+*.log
+*.pem
+*.key
+*.p12
+*.pfx
+skills-lock.json

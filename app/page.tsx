@@ -1,4 +1,4 @@
-import { redirect } from 'next/navigation';
+import { MeetupBoard } from '@/components/meetup-board';
 export default function Home() {
-  redirect('/demos');
+  return <MeetupBoard />;
 }

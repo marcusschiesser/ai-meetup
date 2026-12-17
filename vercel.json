@@ -1,1 +1,9 @@
-{ "regions": ["sin1"] }
+{
+  "regions": ["sin1"],
+  "crons": [
+    {
+      "path": "/api/cron/reset-votes",
+      "schedule": "0 17 * * 6"
+    }
+  ]
+}
