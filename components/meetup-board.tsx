@@ -185,17 +185,18 @@ export function MeetupBoard({ tab }: { tab: 'demos' | 'topics' }) {
               <p>
                 <CalendarDays size={16} aria-hidden="true" />
                 <span>
-                  Every Saturday at <strong>10 am</strong> · Chiang Mai time
+                  Every Thursday at <strong>5:30 pm</strong> · Chiang Mai time
                 </span>
               </p>
               <a
-                href="https://maps.app.goo.gl/8UnHC1PKQNnJm1S2A"
+                href="https://maps.app.goo.gl/pr7x8Z2GJoqRadgPA"
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                The Kannas Hotel, Chiang Mai{' '}
+                4Seas Nimman Coliving Coworking Space, Chiang Mai{' '}
                 <ArrowUpRight size={14} aria-hidden="true" />
               </a>
+              <p>3rd floor conference room</p>
               <a
                 href="https://www.meetup.com/coding-in-bangkok/"
                 target="_blank"
