@@ -2,7 +2,7 @@
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb } from '@/lib/db';
-import { demos, topics, votes } from '@/lib/db/schema';
+import { topics, votes } from '@/lib/db/schema';
 import {
   browserIdentity,
   isOrganizer,
@@ -10,7 +10,7 @@ import {
   clearOrganizer,
 } from '@/lib/auth';
 import { equalSecrets } from '@/lib/tokens';
-import { demoInput, topicInput, idInput } from '@/lib/validation';
+import { topicInput, idInput } from '@/lib/validation';
 import { rateLimit, UserError } from '@/lib/rate-limit';
 import type { ActionResult } from '@/lib/types';
 
@@ -34,24 +34,6 @@ async function attempt(work: () => Promise<void>): Promise<ActionResult> {
     );
     return { ok: false, error: 'We couldn’t save that. Please try again.' };
   }
-}
-export async function addDemo(input: unknown) {
-  return attempt(async () => {
-    const data = demoInput.parse(input);
-    await rateLimit('demo', 15, 600);
-    if (
-      !process.env.DEMO_CODE ||
-      !equalSecrets(data.code, process.env.DEMO_CODE)
-    )
-      throw new UserError(
-        'That demo code isn’t right. Ask the organizer for the code.',
-      );
-    await getDb().insert(demos).values({
-      date: data.date,
-      firstName: data.firstName,
-      description: data.description,
-    });
-  });
 }
 export async function addTopic(input: unknown) {
   return attempt(async () => {
@@ -97,15 +79,31 @@ export async function organizerLogin(input: unknown) {
 export async function organizerLogout() {
   return attempt(clearOrganizer);
 }
-export async function deleteEntry(kind: 'demo' | 'topic', id: string) {
+export async function deleteTopic(id: string) {
   return attempt(async () => {
     if (!(await isOrganizer()))
       throw new UserError(
         'Your organizer session has expired. Please sign in again.',
       );
     idInput.parse(id);
-    z.enum(['demo', 'topic']).parse(kind);
-    const table = kind === 'demo' ? demos : topics;
-    await getDb().delete(table).where(eq(table.id, id));
+    await getDb().delete(topics).where(eq(topics.id, id));
+  });
+}
+export async function editTopic(id: string, input: unknown) {
+  return attempt(async () => {
+    if (!(await isOrganizer()))
+      throw new UserError(
+        'Your organizer session has expired. Please sign in again.',
+      );
+    idInput.parse(id);
+    const updated = await getDb()
+      .update(topics)
+      .set(topicInput.parse(input))
+      .where(eq(topics.id, id))
+      .returning({ id: topics.id });
+    if (!updated.length)
+      throw new UserError(
+        'This topic was removed. Close this dialog and refresh the board.',
+      );
   });
 }

@@ -7,7 +7,7 @@ async function main() {
   const origin = process.env.SMOKE_ORIGIN || 'http://localhost:3100';
   if (!['localhost', '127.0.0.1'].includes(new URL(origin).hostname))
     throw new Error('Smoke tests are restricted to a local test server.');
-  await fetch(`${origin}/topics`);
+  await fetch(`${origin}/`);
   const manifest = JSON.parse(
     await readFile('.next/dev/server/server-reference-manifest.json', 'utf8'),
   );
@@ -38,7 +38,7 @@ async function main() {
   }
   async function action(name: string, ...args: unknown[]) {
     assert.ok(ids[name], `Missing ${name} action`);
-    const response = await fetch(`${origin}/topics`, {
+    const response = await fetch(`${origin}/`, {
       method: 'POST',
       headers: {
         Origin: origin,
@@ -55,47 +55,41 @@ async function main() {
     return JSON.parse(match[1]);
   }
   const label = `Smoke ${Date.now()}`;
-  const cleanup: Array<['demo' | 'topic', string]> = [];
+  const cleanup: string[] = [];
   try {
+    const home = await fetch(`${origin}/`);
+    assert.equal(home.status, 200);
+    for (const old of ['/demos', '/topics']) {
+      const response = await fetch(`${origin}${old}`, { redirect: 'manual' });
+      assert.equal(response.status, 307);
+      assert.equal(
+        new URL(response.headers.get('location')!, origin).pathname,
+        '/',
+      );
+    }
+    assert.equal((await fetch(`${origin}/api/cron/reset-votes`)).status, 401);
     await board();
-    const missingName = await action('addDemo', {
-      date: '2027-10-20',
-      description: label,
-      code: process.env.DEMO_CODE,
-    });
-    assert.equal(missingName.ok, false);
-    assert.ok(missingName.fields?.firstName);
     assert.equal(
       (await action('addTopic', { firstName: ' ', description: label })).ok,
       false,
     );
     assert.equal(
       (
-        await action('addDemo', {
-          date: '2027-10-20',
-          firstName: 'Smoke',
-          description: label,
-          code: 'wrong-code',
-        })
-      ).ok,
-      false,
-    );
-    assert.equal(
-      (
         await action('addTopic', {
           firstName: 'Smoke',
-          description: label + '\nLine two.',
+          description: label + '\nhttps://example.com/smoke',
         })
       ).ok,
       true,
     );
     let data = await board();
+    assert.equal('demos' in data, false);
     const topic = data.topics.find((t: { description: string }) =>
       t.description.startsWith(label),
     );
     assert.ok(topic);
-    cleanup.push(['topic', topic.id]);
-    assert.equal((await action('deleteEntry', 'topic', topic.id)).ok, false);
+    cleanup.push(topic.id);
+    assert.equal((await action('deleteTopic', topic.id)).ok, false);
     const repeated = await Promise.all(
       Array.from({ length: 8 }, () => action('setVote', topic.id, true)),
     );
@@ -108,43 +102,76 @@ async function main() {
     data = await board();
     voted = data.topics.find((t: { id: string }) => t.id === topic.id);
     assert.equal(voted.voteCount, 0);
+    const edited = {
+      firstName: 'Edited topic',
+      description: label + ' updated topic',
+    };
+    assert.equal((await action('editTopic', topic.id, edited)).ok, false);
+    assert.equal((await action('setVote', topic.id, true)).ok, true);
+    assert.equal((await action('organizerLogin', 'wrong-admin')).ok, false);
+    const login = await fetch(`${origin}/`, {
+      method: 'POST',
+      headers: {
+        Origin: origin,
+        Cookie: cookie(),
+        'Next-Action': ids.organizerLogin,
+        'Content-Type': 'text/plain;charset=UTF-8',
+      },
+      body: JSON.stringify([process.env.ADMIN_CODE]),
+    });
+    const organizerCookie = login.headers
+      .getSetCookie()
+      .find((c) => c.startsWith('meetup_organizer='));
+    assert.ok(organizerCookie, 'Organizer login set no cookie');
+    capture(login);
+    const maxAge = Number(organizerCookie.match(/Max-Age=(\d+)/i)?.[1]);
+    assert.ok(maxAge >= 60 * 60 * 24 * 365, 'Organizer session is too short');
+    assert.equal((await board()).organizer, true);
+    const invalid = await action('editTopic', topic.id, {
+      ...edited,
+      firstName: ' ',
+    });
+    assert.equal(invalid.ok, false);
+    assert.ok(invalid.fields?.firstName);
     assert.equal(
       (
-        await action('addDemo', {
-          date: '2027-10-20',
-          firstName: 'Smoke',
-          description: label,
-          code: process.env.DEMO_CODE,
+        await action('editTopic', topic.id, {
+          ...edited,
+          description: 'x'.repeat(5001),
         })
       ).ok,
+      false,
+    );
+    assert.equal((await action('editTopic', 'bad-id', edited)).ok, false);
+    assert.equal(
+      (await action('editTopic', topic.id, { ...edited, voteCount: 999 })).ok,
       true,
     );
     data = await board();
-    const demo = data.demos.find(
-      (d: { description: string }) => d.description === label,
-    );
-    assert.ok(demo);
-    cleanup.push(['demo', demo.id]);
-    assert.equal(demo.firstName, 'Smoke');
-    assert.equal((await action('organizerLogin', 'wrong-admin')).ok, false);
+    const updated = data.topics.find((t: { id: string }) => t.id === topic.id);
+    assert.equal(updated.firstName, edited.firstName);
+    assert.equal(updated.description, edited.description);
+    assert.equal(updated.voteCount, 1);
+    assert.equal(updated.voted, true);
+    assert.equal(updated.createdAt, topic.createdAt);
+    assert.equal((await action('organizerLogout')).ok, true);
+    assert.equal((await action('editTopic', topic.id, edited)).ok, false);
     assert.equal(
       (await action('organizerLogin', process.env.ADMIN_CODE)).ok,
       true,
     );
-    assert.equal((await board()).organizer, true);
-    for (const [kind, id] of cleanup)
-      assert.equal((await action('deleteEntry', kind, id)).ok, true);
+    assert.equal((await action('deleteTopic', topic.id)).ok, true);
+    assert.equal((await action('editTopic', topic.id, edited)).ok, false);
     cleanup.length = 0;
     assert.equal((await action('organizerLogout')).ok, true);
     assert.equal((await board()).organizer, false);
-    assert.equal((await action('deleteEntry', 'topic', topic.id)).ok, false);
     console.log(
-      'HTTP smoke passed: validation, demo code, public topics, concurrent votes, undo, organizer login/logout, authorized deletion, unauthorized deletion.',
+      'HTTP smoke passed: single page and redirects, topic validation, concurrent votes, undo, one-year organizer session, login/logout, editing, preserved votes, authorized and unauthorized deletion.',
     );
   } finally {
     if (cleanup.length) {
       await action('organizerLogin', process.env.ADMIN_CODE);
-      for (const [kind, id] of cleanup) await action('deleteEntry', kind, id);
+      for (const id of cleanup) await action('deleteTopic', id);
     }
   }
 }

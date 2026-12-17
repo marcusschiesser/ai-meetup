@@ -32,8 +32,8 @@ export async function isOrganizer() {
 export async function setOrganizer() {
   (await cookies()).set(
     'meetup_organizer',
-    signToken('organizer', adminFingerprint(), Date.now() + 8 * 3600_000),
-    { ...cookieOptions, maxAge: 8 * 3600 },
+    signToken('organizer', adminFingerprint(), Date.now() + year * 1000),
+    { ...cookieOptions, maxAge: year },
   );
 }
 export async function clearOrganizer() {
